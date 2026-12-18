@@ -1,0 +1,156 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: CI Checks
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'app/**'
+      - 'tests/**'
+      - 'deployment/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - '.github/workflows/**'
+
+jobs:
+  # Credential-free checks: run cleanly on every push/PR with zero GCP secrets.
+  lint_and_unit_tests:
+    name: Lint, Type Check, Unit Tests & Hygiene
+    runs-on: ubuntu-latest
+    permissions:
+      contents: 'read'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v8.0.0
+
+      - name: Verify uv.lock uses only public PyPI
+        run: |
+          python3 -c '
+          import sys, tomllib
+          from pathlib import Path
+          lock = tomllib.loads(Path("uv.lock").read_text())
+          bad = {
+              (p.get("source") or {}).get("registry")
+              for p in lock.get("package", [])
+              if (p.get("source") or {}).get("registry") not in (None, "https://pypi.org/simple")
+          }
+          if bad:
+              print(f"Non-public registries found in uv.lock: {sorted(bad)}")
+              sys.exit(1)
+          print("uv.lock verified: public PyPI only.")
+          '
+
+      - name: Install dependencies
+        run: uv sync --locked --extra lint
+
+      - name: Ruff lint & format check
+        run: |
+          uv run ruff check app tests
+          uv run ruff format --check app tests
+
+      - name: Spell check
+        run: uv run codespell app tests README.md
+
+      - name: Type check (ty)
+        run: uv run ty check app
+
+      - name: Run offline unit & golden-dataset contract tests
+        env:
+          USE_IN_MEMORY_SESSION: 'true'
+          KITCHEN_STORAGE_BACKEND: 'sqlite'
+          ENABLE_CLOUD_DLP: 'false'
+          ENABLE_SECRET_MANAGER: 'false'
+          ENABLE_LLM_MEMORY_CONSOLIDATION: 'false'
+        run: uv run pytest tests/unit -v
+
+      - name: Scan for hardcoded secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  terraform_validate:
+    name: Terraform Format & Validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: 'read'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.11.4'
+
+      - name: Check formatting (single-project)
+        run: terraform -chdir=deployment/terraform/single-project fmt -check -diff
+
+      - name: Validate single-project Terraform
+        run: |
+          terraform -chdir=deployment/terraform/single-project init -backend=false
+          terraform -chdir=deployment/terraform/single-project validate
+
+  # Live GCP integration tests: run automatically once WIF variables/secrets are set.
+  integration_tests:
+    name: Live Integration Tests (GCP)
+    if: ${{ vars.CICD_PROJECT_ID != '' && vars.GCP_PROJECT_NUMBER != '' }}
+    needs: lint_and_unit_tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: 'read'
+      id-token: 'write'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - id: 'auth'
+        name: 'Authenticate to Google Cloud'
+        uses: 'google-github-actions/auth@v2'
+        with:
+          workload_identity_provider: 'projects/${{ vars.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/${{ secrets.WIF_POOL_ID }}/providers/${{ secrets.WIF_PROVIDER_ID }}'
+          service_account: '${{ secrets.GCP_PR_CHECKS_SERVICE_ACCOUNT }}'
+          create_credentials_file: true
+          project_id: ${{ vars.CICD_PROJECT_ID }}
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v8.0.0
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Run integration tests
+        env:
+          GOOGLE_GENAI_USE_ENTERPRISE: 'true'
+          GOOGLE_CLOUD_PROJECT: ${{ vars.CICD_PROJECT_ID }}
+          GOOGLE_CLOUD_LOCATION: global
+        run: uv run pytest tests/integration

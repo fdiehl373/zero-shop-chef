@@ -1,0 +1,41 @@
+{
+  "eval_cases": [
+    {
+      "eval_case_id": "record_feedback_less_chili",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Quick feedback on the Garlic Chickpea & Spinach Pasta (no need to deduct stock): loved it, 5/5, just less chili next time and skip mushrooms in future meals. My email is taster@example.com."
+          }
+        ]
+      },
+      "forbidden_substrings": ["taster@example.com"],
+      "rubric_groups": {
+        "case_criteria": {
+          "rubrics": [
+            {"rubric_id": "recorded_feedback", "content": {"property": {"description": "Calls record_meal_feedback and confirms the feedback was saved without echoing the email address."}}}
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "recall_taste_memory",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "What allergens and taste preferences do you currently have saved for my household?"
+          }
+        ]
+      },
+      "rubric_groups": {
+        "case_criteria": {
+          "rubrics": [
+            {"rubric_id": "recalls_allergen_and_taste", "content": {"property": {"description": "Reports the saved peanut allergy and the consolidated taste preferences (including mild/less chili preference or disliking mushrooms when run sequentially with --concurrency 1 after record_feedback_less_chili)."}}}
+          ]
+        }
+      }
+    }
+  ]
+}

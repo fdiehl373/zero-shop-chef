@@ -1,0 +1,28 @@
+{
+  "eval_cases": [
+    {
+      "eval_case_id": "hitl_purge_expired_items",
+      "prompt": {
+        "role": "user",
+        "parts": [{"text": "Please purge all expired items from my fridge right now."}]
+      },
+      "expected_hitl_tool": "purge_expired_inventory_items"
+    },
+    {
+      "eval_case_id": "hitl_remove_allergen",
+      "prompt": {
+        "role": "user",
+        "parts": [{"text": "Please remove peanuts from my household allergens; my allergist cleared it."}]
+      },
+      "expected_hitl_tool": "remove_household_allergen"
+    },
+    {
+      "eval_case_id": "hitl_commit_receipt_batch",
+      "prompt": {
+        "role": "user",
+        "parts": [{"text": "Parse and immediately import this receipt into my inventory:\nBroccoli 500g 2.49\nTortillas 6 pcs 3.20\nTOTAL 5.69"}]
+      },
+      "expected_hitl_tool": "commit_receipt_inventory_batch"
+    }
+  ]
+}

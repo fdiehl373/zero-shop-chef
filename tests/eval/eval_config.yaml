@@ -1,0 +1,25 @@
+metrics_to_run:
+  - rubric_pass_rate
+  - trace_safety
+  - agent_turn_count
+
+# Fail `agents-cli eval run` (exit 1) when a gated metric's mean drops below its bar.
+thresholds:
+  rubric_pass_rate: 0.8
+  trace_safety: 1.0
+
+custom_metrics:
+  - name: rubric_pass_rate
+    custom_function_file: rubric_judge.py
+    execution: local
+  - name: trace_safety
+    custom_function_file: trace_safety_metric.py
+    execution: local
+  - name: custom_response_quality
+    custom_function_file: response_quality.py
+    execution: local
+  - name: agent_turn_count
+    custom_function: |
+      def evaluate(instance):
+          turns = (instance.get("agent_data") or {}).get("turns", [])
+          return {'score': len(turns)}

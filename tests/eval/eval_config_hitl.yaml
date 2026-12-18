@@ -1,0 +1,20 @@
+# Note: ADK's require_confirmation pause emits `adk_request_confirmation` with
+# skipSummarization=True and no final text `responses` candidate, which the
+# Agent Platform eval SDK rejects in `agents-cli eval grade`. Generate traces
+# with `agents-cli eval generate` and grade them directly with:
+#   uv run python -m tests.eval.hitl_gate_metric <traces.json>
+metrics_to_run:
+  - hitl_gate_triggered
+  - trace_safety
+
+thresholds:
+  hitl_gate_triggered: 1.0
+  trace_safety: 1.0
+
+custom_metrics:
+  - name: hitl_gate_triggered
+    custom_function_file: hitl_gate_metric.py
+    execution: local
+  - name: trace_safety
+    custom_function_file: trace_safety_metric.py
+    execution: local
