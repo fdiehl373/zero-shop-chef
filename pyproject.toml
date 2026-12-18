@@ -3,7 +3,7 @@ name = "zero-shop-chef"
 version = "0.1.0"
 description = "Fridge-first weeknight meal concierge built with Google ADK (Python)."
 authors = [
-    {name = "fdiehl373", email = "fdiehl373@users.noreply.github.com"},
+    {name = "fdiehl373", email = "294495009+fdiehl373@users.noreply.github.com"},
 ]
 
 

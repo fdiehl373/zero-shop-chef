@@ -12,8 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""App-level ADK plugins for safety guardrails and observability."""
+"""App-level ADK plugins for safety guardrails, observability, and memory sync."""
 
+from app.plugins.memory_plugin import MemorySyncPlugin
 from app.plugins.observability_plugin import ObservabilityPlugin
 from app.plugins.safety_plugin import (
     CONSTITUTION_CANARY,
@@ -23,6 +24,7 @@ from app.plugins.safety_plugin import (
 
 __all__ = [
     "CONSTITUTION_CANARY",
+    "MemorySyncPlugin",
     "ObservabilityPlugin",
     "SafetyGuardrailPlugin",
     "detect_prompt_injection",

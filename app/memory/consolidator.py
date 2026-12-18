@@ -29,6 +29,9 @@ from collections.abc import Coroutine
 from typing import Any
 
 from google.adk.agents.callback_context import CallbackContext
+from google.adk.agents.invocation_context import InvocationContext
+from google.adk.sessions.session import Session
+from google.genai import types
 
 from app.config import get_settings
 from app.observability.logging import get_logger
@@ -230,8 +233,13 @@ async def consolidate_taste_feedback(
         {"memory.household_scoped": True},
     ) as span:
         redactor = get_pii_redactor()
-        scrubbed_meal = redactor.redact_text(meal_name, allow_remote=True).text
-        scrubbed_feedback = redactor.redact_text(feedback_text, allow_remote=True).text
+        # Run in a worker thread so optional Cloud DLP RPCs do not block the loop.
+        scrubbed_meal_res, scrubbed_feedback_res = await asyncio.gather(
+            asyncio.to_thread(redactor.redact_text, meal_name, allow_remote=True),
+            asyncio.to_thread(redactor.redact_text, feedback_text, allow_remote=True),
+        )
+        scrubbed_meal = scrubbed_meal_res.text
+        scrubbed_feedback = scrubbed_feedback_res.text
 
         extracted = await _extract_preferences_llm(
             scrubbed_meal, scrubbed_feedback, rating
@@ -330,37 +338,144 @@ def schedule_taste_consolidation(
     return "scheduled_async"
 
 
-async def schedule_session_memory_sync(
-    callback_context: CallbackContext,
-) -> None:
-    """ADK ``after_agent_callback`` that syncs the session to memory in background.
+def sanitize_session_for_memory(
+    session: Session, *, allow_remote: bool = True
+) -> Session:
+    """Return a deep copy of ``session`` with PII scrubbed before memory storage.
 
-    Adapted from the ``cross-session-memory`` ADK recipe, wrapped in a tracked
-    ``asyncio.Task`` so calls to ``SqliteMemoryService`` or Vertex AI Memory
-    Bank never delay the user's streamed response.
+    Redacts event text, tool-call arguments, tool responses, and session/delta
+    state, and replaces inline binary payloads (such as uploaded receipt photos)
+    with a placeholder so raw PII never reaches ``SqliteMemoryService`` or
+    Vertex AI Memory Bank. The live ADK session object is not mutated.
     """
+    redactor = get_pii_redactor()
+    copied = session.model_copy(deep=True)
+    if copied.state:
+        copied.state = redactor.redact_value(copied.state, allow_remote=False)
+
+    for event in copied.events:
+        if event.actions and event.actions.state_delta:
+            event.actions.state_delta = redactor.redact_value(
+                event.actions.state_delta, allow_remote=False
+            )
+        content = event.content
+        if not content or not content.parts:
+            continue
+        new_parts: list[types.Part] = []
+        for part in content.parts:
+            if getattr(part, "inline_data", None) is not None:
+                new_parts.append(
+                    types.Part.from_text(
+                        text="[Attachment omitted from long-term memory]"
+                    )
+                )
+                continue
+            updated = part
+            if isinstance(part.text, str) and part.text:
+                clean_text = redactor.redact_text(
+                    part.text, allow_remote=allow_remote
+                ).text
+                updated = updated.model_copy(update={"text": clean_text})
+            if part.function_call is not None and part.function_call.args:
+                clean_args = redactor.redact_value(
+                    part.function_call.args, allow_remote=allow_remote
+                )
+                updated = updated.model_copy(
+                    update={
+                        "function_call": part.function_call.model_copy(
+                            update={"args": clean_args}
+                        )
+                    }
+                )
+            if part.function_response is not None and part.function_response.response:
+                clean_resp = redactor.redact_value(
+                    part.function_response.response, allow_remote=False
+                )
+                updated = updated.model_copy(
+                    update={
+                        "function_response": part.function_response.model_copy(
+                            update={"response": clean_resp}
+                        )
+                    }
+                )
+            new_parts.append(updated)
+        content.parts = new_parts
+    return copied
+
+
+def schedule_invocation_memory_sync(invocation_context: InvocationContext) -> bool:
+    """Schedule a PII-scrubbed background sync of the session to the memory service.
+
+    Called from ``MemorySyncPlugin.after_run_callback`` so every completed
+    invocation syncs once, including turns delegated to sub-agents (where the
+    root agent's ``after_agent_callback`` does not fire). Returns ``True`` when
+    a background task was scheduled.
+    """
+    memory_service = getattr(invocation_context, "memory_service", None)
+    session = getattr(invocation_context, "session", None)
+    inv_id = getattr(invocation_context, "invocation_id", "unknown")
+    agent = getattr(invocation_context, "agent", None)
+    agent_name = agent.name if agent is not None else "unknown"
+
+    if memory_service is None or session is None:
+        logger.debug(
+            "memory.session_sync_skipped",
+            reason="no_memory_service",
+            agent=agent_name,
+            invocation_id=inv_id,
+        )
+        return False
+
+    if not getattr(session, "events", None):
+        return False
+
+    if session.state.get("last_guardrail_blocked_invocation") == inv_id:
+        logger.info(
+            "memory.session_sync_skipped",
+            reason="blocked_by_guardrail",
+            agent=agent_name,
+            invocation_id=inv_id,
+        )
+        return False
+
+    # Snapshot synchronously before a subsequent turn mutates session.events.
+    snapshot = session.model_copy(deep=True)
 
     async def _sync() -> None:
         with traced_span("memory.sync_session_to_memory_service"):
             try:
-                await callback_context.add_session_to_memory()
+                sanitized = await asyncio.to_thread(
+                    sanitize_session_for_memory, snapshot, allow_remote=True
+                )
+                await memory_service.add_session_to_memory(sanitized)
                 logger.info(
                     "memory.session_synced",
-                    agent=callback_context.agent_name,
-                    invocation_id=callback_context.invocation_id,
-                )
-            except ValueError:
-                # Raised by ADK when a standalone Runner has no memory_service configured.
-                logger.debug(
-                    "memory.session_sync_skipped",
-                    reason="no_memory_service",
-                    agent=callback_context.agent_name,
+                    agent=agent_name,
+                    invocation_id=inv_id,
+                    pii_scrubbed=True,
                 )
             except Exception as exc:
                 logger.warning(
                     "memory.session_sync_failed",
-                    agent=callback_context.agent_name,
+                    agent=agent_name,
+                    invocation_id=inv_id,
                     error_type=type(exc).__name__,
                 )
 
-    _track_task(_sync(), name=f"session-memory:{callback_context.invocation_id}")
+    _track_task(_sync(), name=f"session-memory:{inv_id}")
+    return True
+
+
+async def schedule_session_memory_sync(
+    callback_context: CallbackContext,
+) -> None:
+    """ADK ``after_agent_callback`` wrapper delegating to sanitized memory sync."""
+    inv_ctx = getattr(callback_context, "_invocation_context", None)
+    if inv_ctx is None:
+        logger.debug(
+            "memory.session_sync_skipped",
+            reason="no_invocation_context",
+            agent=callback_context.agent_name,
+        )
+        return
+    schedule_invocation_memory_sync(inv_ctx)

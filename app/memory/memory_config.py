@@ -17,6 +17,9 @@
 Adapted from the ``cross-session-memory`` ADK recipe. Deliberately omits
 ``USER_PERSONAL_INFO`` to minimize PII retention, extracting only culinary
 preferences, explicit cooking instructions, and a custom taste-profile topic.
+
+Apply this config when creating or updating an Agent Runtime instance via the
+Agent Platform SDK (``context_spec={"memory_bank_config": build_memory_bank_config()}``).
 """
 
 from __future__ import annotations

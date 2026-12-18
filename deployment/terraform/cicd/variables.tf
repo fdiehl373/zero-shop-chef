@@ -128,5 +128,43 @@ variable "agent_identity_roles" {
     "roles/logging.logWriter",
     "roles/monitoring.metricWriter",
     "roles/cloudtrace.agent",
+    "roles/datastore.user",
+    "roles/dlp.user",
+    "roles/modelarmor.user",
   ]
+}
+
+variable "firestore_database_id" {
+  type        = string
+  description = "Firestore Native database ID used for persistent kitchen state and recipe vectors."
+  default     = "(default)"
+}
+
+variable "create_firestore_database" {
+  type        = bool
+  description = "Set to false if the target Firestore database already exists in staging and prod."
+  default     = true
+}
+
+variable "embedding_dimensions" {
+  type        = number
+  description = "Output dimensionality for Gemini recipe embeddings and the Firestore vector index (max 2048)."
+  default     = 768
+
+  validation {
+    condition     = var.embedding_dimensions >= 64 && var.embedding_dimensions <= 2048
+    error_message = "embedding_dimensions must be between 64 and 2048 to satisfy Firestore vector index limits."
+  }
+}
+
+variable "model_armor_template_id" {
+  type        = string
+  description = "Optional pre-created regional Model Armor template ID (leave empty to use local guardrails only)."
+  default     = ""
+}
+
+variable "model_armor_fail_closed" {
+  type        = bool
+  description = "When true, block prompts/responses if a configured Model Armor template call fails."
+  default     = false
 }

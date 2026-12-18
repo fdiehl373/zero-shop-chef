@@ -4,6 +4,11 @@ A fridge-first weeknight meal concierge built with **Google ADK (Python)** and s
 
 > **Synthetic demo notice:** All seeded inventory items, recipes, household allergies, and sample receipts are strictly synthetic. No credentials, API keys, private project IDs, or real personal data are committed.
 
+## Documentation
+
+- **[Architecture & Approach (`docs/README.md`)](docs/README.md):** How the application works, design trade-offs, safety controls, and operational limits, written for an IT-savvy senior manager.
+- **[Personal GCP Deployment Cookbook (`docs/DEPLOYMENT_COOKBOOK.md`)](docs/DEPLOYMENT_COOKBOOK.md):** Step-by-step guide to deploy on a standalone, non-organization Google Cloud account (Cloud Run + IAP + Firestore) for private family access.
+
 ## Problem & Solution
 
 Cooking on busy weeknights breaks down when there is no time to shop, perishables expire unnoticed, and generic recipe suggestions assume extra ingredients you do not own.
@@ -20,7 +25,7 @@ Cooking on busy weeknights breaks down when there is no time to shop, perishable
 
 ```mermaid
 flowchart TD
-    User["User (CLI / ADK Playground / A2A / API)"] --> Plugins["App-Level ADK BasePlugins<br/>SafetyGuardrailPlugin + ObservabilityPlugin"]
+    User["User (CLI / ADK Playground / A2A / API)"] --> Plugins["App-Level ADK BasePlugins<br/>Safety + Observability + MemorySync"]
     Plugins --> Root["zero_shop_chef (Coordinator)<br/>FAST_MODEL · PreloadMemoryTool"]
     Root --> Inv["inventory_intake_agent<br/>FAST_MODEL (multimodal)<br/>Stock, receipts, deductions, allergens"]
     Root --> Pipe["meal_planning_pipeline<br/>SequentialAgent"]
@@ -48,7 +53,7 @@ Configured in [`app/config.py`](app/config.py) and overridable via `.env`:
 | **Planning** | `PLANNING_MODEL` | `gemini-4-neon` | `meal_planner_agent` (multi-day chaining, time caps, substitutions) |
 | **Fast** | `FAST_MODEL` | `gemini-4-hydrogen` | `zero_shop_chef`, `inventory_intake_agent` (multimodal), `friday_rescue_agent`, `plan_presenter_agent` |
 | **Lite** | `LITE_MODEL` | `gemini-3.5-flash-lite` | `recipe_safety_critic`, `EventsCompactionConfig` summarizer, async taste-memory consolidation |
-| **Embeddings** | `EMBEDDING_MODEL` | `gemini-embedding-001` | Optional Gemini recipe embeddings (`KITCHEN_EMBEDDING_BACKEND=gemini`); offline deterministic hash-vector index by default |
+| **Embeddings** | `EMBEDDING_MODEL` | `gemini-embedding-001` | Optional 768-dim L2-normalized Gemini recipe embeddings (`KITCHEN_EMBEDDING_BACKEND=gemini`, `EMBEDDING_DIMENSIONS=768`); offline deterministic hash-vector index by default |
 
 ### Human-in-the-Loop (HITL) Gates
 
@@ -113,7 +118,7 @@ Each new user starts with a synthetic, date-relative demo kitchen (including spi
 uv sync --locked --extra lint
 uv run ruff check app tests
 uv run ruff format --check app tests
-uv run codespell app tests README.md
+uv run codespell app tests README.md docs
 uv run ty check app
 uv run pytest tests/unit -v
 ```
@@ -144,10 +149,10 @@ uv run pytest tests/integration -v
 
 ## Infrastructure as Code, Secrets & CI/CD
 
-- **Single-project Terraform** ([`deployment/terraform/single-project/`](deployment/terraform/single-project/)): provisions required GCP APIs, Agent Runtime (`google_vertex_ai_reasoning_engine` with `AGENT_IDENTITY`), GCS/BigQuery telemetry sinks, a **Firestore Native** database, and **Secret Manager** secret containers (`kitchen_resources.tf`) with least-privilege, per-secret `roles/secretmanager.secretAccessor` bindings.
+- **Single-project Terraform** ([`deployment/terraform/single-project/`](deployment/terraform/single-project/)): provisions required GCP APIs, Agent Runtime (`google_vertex_ai_reasoning_engine` with `AGENT_IDENTITY`), GCS/BigQuery telemetry sinks, a **Firestore Native** database with a flat **vector index** on `recipes.embedding` (default 768 dimensions), and **Secret Manager** secret containers (`kitchen_resources.tf`) with least-privilege, per-secret `roles/secretmanager.secretAccessor` bindings.
   ```bash
-  # Preview plan first (never apply without reviewing)
-  agents-cli infra single-project --project YOUR_PROJECT_ID --region us-central1
+  # Preview plan first (add --apply only after reviewing)
+  agents-cli infra single-project --project YOUR_PROJECT_ID
 
   # Populate optional secret versions out-of-band (never stored in Terraform state or git)
   printf '%s' "$THEMEALDB_API_KEY" | gcloud secrets versions add zero-shop-chef-themealdb-api-key --data-file=-
@@ -156,9 +161,11 @@ uv run pytest tests/integration -v
   # Deploy to Agent Runtime after evals pass
   agents-cli deploy --project YOUR_PROJECT_ID --region us-central1
   ```
-- **Multi-environment CI/CD Terraform** ([`deployment/terraform/cicd/`](deployment/terraform/cicd/)): staging/prod infrastructure + Workload Identity Federation (`wif.tf`), configured via `agents-cli infra cicd`.
+- **Multi-environment CI/CD Terraform** ([`deployment/terraform/cicd/`](deployment/terraform/cicd/)): staging/prod infrastructure (mirroring `kitchen_resources.tf`, Firestore vector index, Secret Manager bindings, IAM roles, and app env vars) + Workload Identity Federation (`wif.tf`), configured via `agents-cli infra cicd`.
+- **Session persistence & Memory Bank note:** `agents-cli-manifest.yaml` retains the scaffold's `session_type: "in_memory"` metadata field, but [`app/app_utils/services.py`](app/app_utils/services.py) overrides it at runtime to use persistent SQLite (`DatabaseSessionService` + `SqliteMemoryService`) locally and `VertexAiSessionService` + `VertexAiMemoryBankService` on Agent Runtime (unless `USE_IN_MEMORY_SESSION=true`, which `agents-cli run` sets for one-off CLI runs). To customize Memory Bank topics on Agent Runtime (omitting `USER_PERSONAL_INFO`), pass `app.memory.build_memory_bank_config()` as `context_spec.memory_bank_config` via the Agent Platform SDK.
+- **Personal / family hosting:** For a low-cost, browser-accessible deployment on a private GCP account, follow [`docs/DEPLOYMENT_COOKBOOK.md`](docs/DEPLOYMENT_COOKBOOK.md) (Cloud Run scale-to-zero + IAP + Firestore).
 - **GitHub Actions** ([`.github/workflows/`](.github/workflows/)):
-  - `pr_checks.yaml`: runs credential-free lint, `ty`, `codespell`, `uv.lock` public-PyPI verification, offline unit & golden-dataset tests, `gitleaks` secret scan, and `terraform fmt`/`validate` on every push/PR to `main`. Live integration tests run automatically when `CICD_PROJECT_ID` and `GCP_PROJECT_NUMBER` are set.
+  - `pr_checks.yaml`: runs credential-free lint, `ty`, `codespell`, `uv.lock` public-PyPI verification, offline unit & golden-dataset tests, `gitleaks` secret scan, and `terraform fmt`/`validate` (both `single-project` and `cicd`) on every push/PR to `main`. Live integration tests and `agents-cli eval` suites (`golden-dataset.json` + `hitl-dataset.json`) run automatically when `CICD_PROJECT_ID` and `GCP_PROJECT_NUMBER` are set.
   - `staging.yaml` / `deploy-to-prod.yaml`: WIF-based deployment workflows (automatically skipped when `STAGING_PROJECT_ID` is unset).
 
 ## AgentOps Architecture Map
@@ -187,9 +194,10 @@ zero-shop-chef/
 │   ├── data/seed_catalog.py  # Synthetic 20-recipe catalog, allergens, swaps, demo seed
 │   ├── memory/               # Async taste-memory consolidator & Memory Bank config
 │   ├── observability/        # structlog JSON logging, OTel tracing, PII redactor
-│   ├── plugins/              # SafetyGuardrailPlugin & ObservabilityPlugin
+│   ├── plugins/              # SafetyGuardrailPlugin, ObservabilityPlugin & MemorySyncPlugin
 │   └── storage/              # KitchenStore ABC, SQLite, Firestore, vector embeddings
 ├── deployment/terraform/     # single-project/ and cicd/ Terraform configs
+├── docs/                     # Manager overview (README.md) & GCP deployment cookbook
 ├── tests/
 │   ├── unit/                 # Offline unit, contract & golden regression tests
 │   ├── integration/          # Live ADK, A2A & reasoning_engine server tests

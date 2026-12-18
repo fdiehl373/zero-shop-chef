@@ -51,7 +51,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # Ensure a TracerProvider is active after get_fast_api_app() runs so we
     # never clobber ADK's Cloud Telemetry provider when otel_to_cloud=True.
-    configure_tracing()
+    configure_tracing(enable_cloud_trace=otel_to_cloud)
 
     runner = Runner(
         app=adk_app,

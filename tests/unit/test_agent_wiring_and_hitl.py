@@ -49,8 +49,10 @@ def test_app_architecture_model_routing_and_compaction() -> None:
     plugin_names = [p.name for p in adk_app.plugins]
     assert "safety_guardrail_plugin" in plugin_names
     assert "observability_plugin" in plugin_names
+    assert "memory_sync_plugin" in plugin_names
 
     root = adk_app.root_agent
+    assert root.after_agent_callback is None
     assert root.name == "zero_shop_chef"
     assert root.model.model == settings.models.fast_model
     assert any(isinstance(t, PreloadMemoryTool) for t in root.tools)

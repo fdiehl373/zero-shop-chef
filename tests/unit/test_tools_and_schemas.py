@@ -79,6 +79,25 @@ def test_every_tool_has_docstring_strict_schema_and_clean_declaration() -> None:
         if fn.__name__ != "get_household_preferences":
             assert props, f"Expected declared parameters for {fn.__name__}"
 
+    # Enum-constrained parameters must expose explicit JSON Schema `enum` lists.
+    expected_enums = {
+        (tools.list_kitchen_inventory, "tier"): ["all", "fridge", "freezer", "pantry"],
+        (tools.add_or_update_inventory_items, "mode"): ["merge", "replace"],
+        (tools.export_weekend_shopping_list, "destination"): [
+            "local_markdown",
+            "local_json",
+            "webhook",
+        ],
+        (tools.add_household_allergen, "severity"): [
+            "severe",
+            "moderate",
+            "intolerance",
+        ],
+    }
+    for (fn, param), values in expected_enums.items():
+        schema = FunctionTool(fn)._get_declaration().parameters_json_schema or {}
+        assert schema["properties"][param].get("enum") == values
+
 
 def test_inventory_listing_and_household_isolation(tool_ctx: Any) -> None:
     res = tools.list_kitchen_inventory(tool_context=tool_ctx)

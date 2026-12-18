@@ -218,3 +218,50 @@ async def test_safety_plugin_blocks_indirect_injection_and_output_leaks() -> Non
     assert scrubbed is not None
     assert "user@example.com" not in (scrubbed.content.parts[0].text or "")
     assert "[REDACTED_EMAIL]" in (scrubbed.content.parts[0].text or "")
+
+
+@pytest.mark.asyncio
+async def test_model_armor_fail_open_vs_fail_closed() -> None:
+    broken_client = MagicMock()
+    broken_client.sanitize_user_prompt.side_effect = RuntimeError("RPC timeout")
+    msg = types.Content(
+        role="user", parts=[types.Part.from_text(text="What can I cook tonight?")]
+    )
+
+    fail_open = SafetyGuardrailPlugin(
+        project_id="demo-proj",
+        model_armor_location="us-central1",
+        model_armor_template_id="tmpl-1",
+        model_armor_fail_closed=False,
+        model_armor_client=broken_client,
+    )
+    open_ctx = SimpleNamespace(
+        invocation_id="inv-open", session=SimpleNamespace(id="s1", state={})
+    )
+    assert (
+        await fail_open.on_user_message_callback(
+            invocation_context=open_ctx, user_message=msg
+        )
+        is None
+    )
+
+    fail_closed = SafetyGuardrailPlugin(
+        project_id="demo-proj",
+        model_armor_location="us-central1",
+        model_armor_template_id="tmpl-1",
+        model_armor_fail_closed=True,
+        model_armor_client=broken_client,
+    )
+    closed_ctx = SimpleNamespace(
+        invocation_id="inv-closed", session=SimpleNamespace(id="s2", state={})
+    )
+    replaced = await fail_closed.on_user_message_callback(
+        invocation_context=closed_ctx, user_message=msg
+    )
+    assert replaced is not None
+    assert closed_ctx.session.state["is_user_prompt_safe"] is False
+    assert (
+        "model_armor:unavailable_fail_closed"
+        in closed_ctx.session.state["last_guardrail_reasons"]
+    )
+    assert closed_ctx.session.state["last_guardrail_blocked_invocation"] == "inv-closed"

@@ -26,4 +26,3 @@ output "logs_bucket_names" {
   description = "Logs storage bucket names by environment"
   value       = { for k, v in google_storage_bucket.logs_data_bucket : k => v.name }
 }
-

@@ -147,6 +147,7 @@ class SafetyGuardrailPlugin(BasePlugin):
         project_id: str | None = None,
         model_armor_location: str | None = None,
         model_armor_template_id: str | None = None,
+        model_armor_fail_closed: bool | None = None,
         model_armor_client: Any | None = None,
     ) -> None:
         super().__init__(name=name)
@@ -163,6 +164,11 @@ class SafetyGuardrailPlugin(BasePlugin):
             model_armor_template_id
             if model_armor_template_id is not None
             else settings.model_armor_template_id
+        )
+        self._armor_fail_closed = (
+            model_armor_fail_closed
+            if model_armor_fail_closed is not None
+            else settings.model_armor_fail_closed
         )
         self._armor_client = model_armor_client
 
@@ -233,7 +239,10 @@ class SafetyGuardrailPlugin(BasePlugin):
                 "guardrail.model_armor_error",
                 error_type=type(exc).__name__,
                 is_response=is_response,
+                fail_closed=self._armor_fail_closed,
             )
+            if self._armor_fail_closed:
+                return ["model_armor:unavailable_fail_closed"]
             return []
 
     async def on_user_message_callback(
@@ -251,6 +260,9 @@ class SafetyGuardrailPlugin(BasePlugin):
         if reasons:
             invocation_context.session.state["is_user_prompt_safe"] = False
             invocation_context.session.state["last_guardrail_reasons"] = reasons
+            invocation_context.session.state["last_guardrail_blocked_invocation"] = (
+                invocation_context.invocation_id
+            )
             logger.warning(
                 "guardrail.user_prompt_blocked",
                 invocation_id=invocation_context.invocation_id,

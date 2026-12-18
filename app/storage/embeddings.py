@@ -121,22 +121,33 @@ class LocalHashEmbeddingProvider(EmbeddingProvider):
 
 
 class GeminiEmbeddingProvider(EmbeddingProvider):
-    """Vertex AI / Gemini API embedding provider with local fallback."""
+    """Vertex AI / Gemini API embedding provider with local fallback.
+
+    Requests a fixed ``output_dimensionality`` (default 768, matching the
+    Firestore vector index and staying under Firestore's 2048-dimension limit)
+    and L2-normalizes truncated Matryoshka vectors for cosine similarity.
+    """
 
     def __init__(
         self,
         model: str | None = None,
+        output_dimensionality: int | None = None,
         client: Any | None = None,
         fallback: EmbeddingProvider | None = None,
     ) -> None:
         settings = get_settings()
         self._model = model or settings.models.embedding_model
+        self._dims = (
+            output_dimensionality
+            if output_dimensionality is not None
+            else settings.models.embedding_dimensions
+        )
         self._client = client
-        self._fallback = fallback or LocalHashEmbeddingProvider()
+        self._fallback = fallback or LocalHashEmbeddingProvider(dims=self._dims)
 
     @property
     def name(self) -> str:
-        return f"gemini:{self._model}"
+        return f"gemini:{self._model}:{self._dims}"
 
     def _get_client(self) -> Any:
         if self._client is None:
@@ -147,13 +158,18 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
 
     def embed(self, text: str) -> list[float]:
         try:
+            from google.genai import types
+
             response = self._get_client().models.embed_content(
                 model=self._model,
                 contents=text,
+                config=types.EmbedContentConfig(output_dimensionality=self._dims),
             )
             embeddings = getattr(response, "embeddings", None) or []
             if embeddings and getattr(embeddings[0], "values", None):
-                return [float(v) for v in embeddings[0].values]
+                vec = [float(v) for v in embeddings[0].values]
+                norm = math.sqrt(sum(v * v for v in vec))
+                return [v / norm for v in vec] if norm > 0.0 else vec
         except Exception as exc:
             logger.warning(
                 "embeddings.gemini_fallback",

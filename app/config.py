@@ -69,7 +69,11 @@ class ModelRoutingConfig:
     fast_model: str = "gemini-4-hydrogen"
     planning_model: str = "gemini-4-neon"
     embedding_model: str = "gemini-embedding-001"
-    request_timeout_ms: int = 60_000
+    embedding_dimensions: int = 768
+    # Multi-day planning with gemini-4-neon (medium thinking) can exceed 60s;
+    # 110s avoids premature 60s timeout/retry loops while staying below
+    # agents-cli's 120s per-event SSE read timeout.
+    request_timeout_ms: int = 110_000
     retry_attempts: int = 3
 
     def for_tier(self, tier: ModelTier) -> str:
@@ -112,6 +116,7 @@ class AppSettings:
     enable_cloud_dlp: bool
     model_armor_template_id: str | None
     model_armor_location: str
+    model_armor_fail_closed: bool
     enable_secret_manager: bool
     themealdb_api_key_secret_id: str
     webhook_secret_id: str
@@ -186,7 +191,8 @@ def get_settings() -> AppSettings:
             embedding_model=os.environ.get(
                 "EMBEDDING_MODEL", "gemini-embedding-001"
             ).strip(),
-            request_timeout_ms=_env_int("MODEL_TIMEOUT_MS", 60_000, minimum=5_000),
+            embedding_dimensions=_env_int("EMBEDDING_DIMENSIONS", 768, minimum=64),
+            request_timeout_ms=_env_int("MODEL_TIMEOUT_MS", 110_000, minimum=5_000),
             retry_attempts=_env_int("MODEL_RETRY_ATTEMPTS", 3, minimum=1),
         ),
         storage_backend=_resolve_storage_backend(),
@@ -210,6 +216,7 @@ def get_settings() -> AppSettings:
         enable_cloud_dlp=_env_bool("ENABLE_CLOUD_DLP", default=False),
         model_armor_template_id=armor_template,
         model_armor_location=armor_location,
+        model_armor_fail_closed=_env_bool("MODEL_ARMOR_FAIL_CLOSED", default=False),
         enable_secret_manager=_env_bool("ENABLE_SECRET_MANAGER", default=False),
         themealdb_api_key_secret_id=os.environ.get(
             "THEMEALDB_API_KEY_SECRET_ID", "zero-shop-chef-themealdb-api-key"

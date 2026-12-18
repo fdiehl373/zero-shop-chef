@@ -84,8 +84,25 @@ variable "create_firestore_database" {
   default     = true
 }
 
+variable "embedding_dimensions" {
+  type        = number
+  description = "Output dimensionality for Gemini recipe embeddings and the Firestore vector index (max 2048)."
+  default     = 768
+
+  validation {
+    condition     = var.embedding_dimensions >= 64 && var.embedding_dimensions <= 2048
+    error_message = "embedding_dimensions must be between 64 and 2048 to satisfy Firestore vector index limits."
+  }
+}
+
 variable "model_armor_template_id" {
   type        = string
   description = "Optional pre-created regional Model Armor template ID (leave empty to use local guardrails only)."
   default     = ""
+}
+
+variable "model_armor_fail_closed" {
+  type        = bool
+  description = "When true, block prompts/responses if a configured Model Armor template call fails."
+  default     = false
 }

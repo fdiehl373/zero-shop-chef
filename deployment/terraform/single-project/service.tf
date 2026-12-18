@@ -115,6 +115,11 @@ resource "google_vertex_ai_reasoning_engine" "app" {
       }
 
       env {
+        name  = "EMBEDDING_DIMENSIONS"
+        value = tostring(var.embedding_dimensions)
+      }
+
+      env {
         name  = "ENABLE_CLOUD_DLP"
         value = "true"
       }
@@ -137,6 +142,11 @@ resource "google_vertex_ai_reasoning_engine" "app" {
       env {
         name  = "MODEL_ARMOR_TEMPLATE_ID"
         value = var.model_armor_template_id
+      }
+
+      env {
+        name  = "MODEL_ARMOR_FAIL_CLOSED"
+        value = tostring(var.model_armor_fail_closed)
       }
 
       env {

@@ -42,6 +42,33 @@ resource "google_firestore_database" "kitchen" {
   depends_on = [google_project_service.services]
 }
 
+# Flat vector index powering FirestoreKitchenStore.search_recipes_semantic().
+# Firestore requires vector fields to appear after __name__.
+resource "google_firestore_index" "recipes_embedding" {
+  project     = var.project_id
+  database    = var.firestore_database_id
+  collection  = "recipes"
+  query_scope = "COLLECTION"
+
+  fields {
+    field_path = "__name__"
+    order      = "ASCENDING"
+  }
+
+  fields {
+    field_path = "embedding"
+    vector_config {
+      dimension = var.embedding_dimensions
+      flat {}
+    }
+  }
+
+  depends_on = [
+    google_firestore_database.kitchen,
+    google_project_service.services,
+  ]
+}
+
 resource "google_secret_manager_secret" "app_secrets" {
   for_each = local.app_secrets
 

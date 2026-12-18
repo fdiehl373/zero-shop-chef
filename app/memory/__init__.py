@@ -19,6 +19,8 @@ from app.memory.consolidator import (
     drain_background_memory_tasks,
     extract_preferences_heuristic,
     pending_background_task_count,
+    sanitize_session_for_memory,
+    schedule_invocation_memory_sync,
     schedule_session_memory_sync,
     schedule_taste_consolidation,
 )
@@ -30,6 +32,8 @@ __all__ = [
     "drain_background_memory_tasks",
     "extract_preferences_heuristic",
     "pending_background_task_count",
+    "sanitize_session_for_memory",
+    "schedule_invocation_memory_sync",
     "schedule_session_memory_sync",
     "schedule_taste_consolidation",
 ]

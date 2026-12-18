@@ -35,7 +35,7 @@ import json
 import re
 import socket
 import uuid
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 import httpx
@@ -66,6 +66,7 @@ from app.schemas import (
     ConstraintViolation,
     DeductMealInput,
     DeductMealOutput,
+    ExportDestination,
     ExportShoppingListInput,
     ExportShoppingListOutput,
     GenerateShoppingListInput,
@@ -350,7 +351,7 @@ def _parse_receipt_line(
 
 
 def list_kitchen_inventory(
-    tier: str = "all",
+    tier: Literal["all", "fridge", "freezer", "pantry"] = "all",
     expiring_within_days: int | None = None,
     only_low_stock: bool = False,
     include_expired: bool = True,
@@ -432,7 +433,7 @@ def list_kitchen_inventory(
 
 def add_or_update_inventory_items(
     items: list[InventoryItemInput],
-    mode: str = "merge",
+    mode: Literal["merge", "replace"] = "merge",
     tool_context: ToolContext | None = None,
 ) -> dict[str, Any]:
     """Add or adjust one or more kitchen inventory items manually.
@@ -1582,7 +1583,7 @@ def generate_weekend_shopping_list(
 
 def export_weekend_shopping_list(
     list_id: str,
-    destination: str = "local_markdown",
+    destination: ExportDestination = "local_markdown",
     tool_context: ToolContext | None = None,
 ) -> dict[str, Any]:
     """Export a saved weekend shopping list to a local file or external webhook.
@@ -1810,7 +1811,7 @@ def record_meal_feedback(
 
 def add_household_allergen(
     allergen: str,
-    severity: str = "severe",
+    severity: Literal["severe", "moderate", "intolerance"] = "severe",
     notes: str = "",
     tool_context: ToolContext | None = None,
 ) -> dict[str, Any]:
@@ -1924,7 +1925,6 @@ export_weekend_shopping_list_tool = FunctionTool(
     export_weekend_shopping_list, require_confirmation=export_requires_confirmation
 )
 
-# Re-export schema reference so static inspection sees direct usage.
 __all__ = [
     "PlannedMealInput",
     "add_household_allergen",

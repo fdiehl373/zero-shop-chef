@@ -100,6 +100,71 @@ resource "google_vertex_ai_reasoning_engine" "app" {
         name  = "GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY"
         value = "true"
       }
+
+      env {
+        name  = "KITCHEN_STORAGE_BACKEND"
+        value = "firestore"
+      }
+
+      env {
+        name  = "FIRESTORE_DATABASE"
+        value = var.firestore_database_id
+      }
+
+      env {
+        name  = "KITCHEN_EMBEDDING_BACKEND"
+        value = "gemini"
+      }
+
+      env {
+        name  = "EMBEDDING_DIMENSIONS"
+        value = tostring(var.embedding_dimensions)
+      }
+
+      env {
+        name  = "ENABLE_CLOUD_DLP"
+        value = "true"
+      }
+
+      env {
+        name  = "ENABLE_SECRET_MANAGER"
+        value = "true"
+      }
+
+      env {
+        name  = "ENABLE_LLM_MEMORY_CONSOLIDATION"
+        value = "true"
+      }
+
+      env {
+        name  = "MODEL_ARMOR_LOCATION"
+        value = var.region
+      }
+
+      env {
+        name  = "MODEL_ARMOR_TEMPLATE_ID"
+        value = var.model_armor_template_id
+      }
+
+      env {
+        name  = "MODEL_ARMOR_FAIL_CLOSED"
+        value = tostring(var.model_armor_fail_closed)
+      }
+
+      env {
+        name  = "THEMEALDB_API_KEY_SECRET_ID"
+        value = google_secret_manager_secret.app_secrets["${each.key}-themealdb_api_key"].secret_id
+      }
+
+      env {
+        name  = "SHOPPING_LIST_WEBHOOK_SECRET_ID"
+        value = google_secret_manager_secret.app_secrets["${each.key}-webhook_secret"].secret_id
+      }
+
+      env {
+        name  = "SHOPPING_LIST_WEBHOOK_URL_SECRET_ID"
+        value = google_secret_manager_secret.app_secrets["${each.key}-webhook_url"].secret_id
+      }
     }
 
     source_code_spec {

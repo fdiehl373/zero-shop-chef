@@ -44,6 +44,8 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pa
     monkeypatch.setenv("ENABLE_LLM_MEMORY_CONSOLIDATION", "false")
     monkeypatch.setenv("USE_IN_MEMORY_SESSION", "false")
     monkeypatch.delenv("MODEL_ARMOR_TEMPLATE_ID", raising=False)
+    monkeypatch.delenv("MODEL_ARMOR_FAIL_CLOSED", raising=False)
+    monkeypatch.delenv("EMBEDDING_DIMENSIONS", raising=False)
     monkeypatch.delenv("GOOGLE_CLOUD_AGENT_ENGINE_ID", raising=False)
     monkeypatch.delenv("SESSION_SERVICE_URI", raising=False)
     monkeypatch.delenv("MEMORY_SERVICE_URI", raising=False)

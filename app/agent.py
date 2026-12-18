@@ -37,8 +37,8 @@ App-level wiring on ``app = App(name="app", ...)``:
 - ``ResumabilityConfig(is_resumable=True)`` for native HITL pause/resume.
 - ``EventsCompactionConfig`` with a **lite**-tier ``LlmEventSummarizer`` to
   control context bloat over multi-week conversations.
-- ``SafetyGuardrailPlugin`` and ``ObservabilityPlugin`` applied globally across
-  every agent, model call, and tool call.
+- ``SafetyGuardrailPlugin``, ``ObservabilityPlugin``, and ``MemorySyncPlugin``
+  applied globally across every invocation, agent, model call, and tool call.
 """
 
 from __future__ import annotations
@@ -59,9 +59,8 @@ from google.adk.tools.preload_memory_tool import PreloadMemoryTool
 from google.genai import types
 
 from app.config import AppSettings, ModelTier, get_settings
-from app.memory.consolidator import schedule_session_memory_sync
 from app.observability.logging import configure_logging, get_logger
-from app.plugins import ObservabilityPlugin, SafetyGuardrailPlugin
+from app.plugins import MemorySyncPlugin, ObservabilityPlugin, SafetyGuardrailPlugin
 from app.prompts import (
     COORDINATOR_DYNAMIC_INSTRUCTION,
     COORDINATOR_STATIC_INSTRUCTION,
@@ -412,7 +411,6 @@ def create_root_agent(settings: AppSettings | None = None) -> Agent:
             create_friday_rescue_agent(cfg),
         ],
         before_agent_callback=initialize_session_state,
-        after_agent_callback=schedule_session_memory_sync,
     )
 
 
@@ -427,6 +425,13 @@ def create_app(settings: AppSettings | None = None) -> App:
         event_retention_size=cfg.compaction_event_retention_size,
         summarizer=LlmEventSummarizer(llm=build_model("lite", cfg)),
     )
+    # ContextCacheConfig is intentionally omitted: gemini-4-hydrogen does not
+    # support explicit context caching, so fixed rules live in static_instruction
+    # for implicit prefix caching alongside EventsCompactionConfig below.
+    # For Agent Runtime Memory Bank topic customization (excluding
+    # USER_PERSONAL_INFO), pass app.memory.build_memory_bank_config() as
+    # context_spec.memory_bank_config when provisioning/updating the engine via
+    # the Agent Platform SDK (see app/memory/memory_config.py).
     return App(
         # Must match the agent directory basename ("app") for ADK serving & eval.
         name=cfg.app_name,
@@ -434,6 +439,7 @@ def create_app(settings: AppSettings | None = None) -> App:
         plugins=[
             SafetyGuardrailPlugin(),
             ObservabilityPlugin(),
+            MemorySyncPlugin(),
         ],
         events_compaction_config=compaction,
         resumability_config=ResumabilityConfig(is_resumable=True),
